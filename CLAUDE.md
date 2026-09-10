@@ -62,6 +62,13 @@ vs. the one on the calc to show install status.
   `screens.h`. Each feature is its own `src/<feature>.c` with a `screen_<feature>()`
   event loop that returns on `KEY_EXIT`.
 - **No FPU**: format decimals with integer math (compute tenths, print with `%d.%d`).
+- Paper processing: `paper_timer.c` / `.h` contain the host-testable state machine;
+  `paper_timer_screen.c` handles settings, RTC reads, and keys;
+  `paper_timer_view.c` draws 32-pixel digits. Time comes from `rtc_ticks()` at
+  128 Hz with midnight wrap; a separate timer only wakes the UI. Each next bath
+  starts manually with EXE, which can also advance during countdown or pause.
+  EXE in the final active bath finishes the print; another press restarts it.
+  Settings persist only while the add-in stays open.
 
 ## Testing
 
@@ -71,11 +78,16 @@ tested on a **physical calculator**. When making changes, reason carefully about
 correctness rather than relying on execution, and flag anything that can only be
 confirmed on-device.
 
+Run `./tests/run.sh` from the repository root for native C assertion tests with
+address/undefined-behavior sanitizers. These cover timer logic and screen flows
+using gint stubs; actual clock accuracy and LCD readability still need hardware.
+
 ## Projects
 
 - **penumbra/** — darkroom companion (the flagship app). Menu-driven add-in for black &
-  white film and prints. **Built:** main menu + chemistry dilution (`1+X` notation).
-  **Stubs** (`screen_soon`): temperature compensation, development timer. **Planned:**
+  white film and prints. **Built:** main menu, chemistry dilution (`1+X` notation),
+  four-bath paper timer (developer, stop bath, fixer 1, fixer 2).
+  **Stubs** (`screen_soon`): temperature compensation. **Planned:**
   f-stop printing, exposure rescaling. Scope is strictly darkroom (no in-camera/shooting
   features).
 

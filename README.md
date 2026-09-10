@@ -21,6 +21,54 @@ cross-compiler). The output is a `.g1a` add-in that is transferred to the calcul
 |---------|-------------|--------|
 | [**penumbra/**](penumbra/) | A darkroom companion — a menu of calculations for black & white film and prints (chemistry dilution, development time/temperature compensation, development timer, f-stop printing, exposure rescaling…). | 🚧 in progress |
 
+### Paper processing timer
+
+Penumbra's **Paper timer** follows four baths: **Developer → Stop bath → Fixer 1 →
+Fixer 2**. On the setup screen, select a bath with the up/down arrows and type its
+duration in seconds (1–5999); the first digit replaces the selected value and `DEL`
+deletes a digit. Settings last until the add-in closes.
+
+The user-selected defaults target **ILFORD MULTIGRADE FB paper at 20°C**, with
+working-strength chemistry prepared at these dilutions (concentrate + water):
+
+| Bath | Chemistry | Dilution | Default time |
+|------|-----------|----------|--------------|
+| Developer | ILFORD MULTIGRADE | 1+9 | 120 seconds |
+| Stop bath | ILFORD ILFOSTOP | 1+19 | 30 seconds |
+| Fixer 1 | ILFORD RAPID FIXER | 1+4 | 60 seconds |
+| Fixer 2 | ILFORD RAPID FIXER | 1+4 | 60 seconds |
+
+ILFORD recommends two minutes for FB paper in MULTIGRADE 1+9 at 20°C (range
+1½–3 minutes), and ten seconds in ILFOSTOP 1+19. See the
+[B&W Paper Developers technical sheet, page 3](https://www.ilfordphoto.com/amfile/file/download/file/1828/product/719/).
+
+The [RAPID FIXER technical sheet, pages 2–3](https://www.ilfordphoto.com/amfile/file/download/file/1833/product/711/)
+gives one minute for FB paper in fresh 1+4 fixer at 20°C, and specifies splitting
+the recommended time equally between two baths. This gives **30 + 30 seconds**.
+The app uses the user's preferred longer times: **30 seconds in the stop bath**
+and **60 seconds in each fixer bath**.
+Use equal solution volumes; when bath 1 reaches capacity, discard it, move bath 2
+to position 1, and prepare a fresh bath 2. Times remain editable for other
+dilutions or processes; washing follows the final fixing bath.
+
+- `EXE` opens the ready screen; another `EXE` starts the developer countdown.
+- The running screen shows **32-pixel-tall MM:SS digits** and the bath number/name.
+- `F1` pauses/resumes. `EXIT` stops the session and returns to setup.
+- `EXE` also advances immediately from a running or paused bath, starting the
+  next bath with its full duration. In Fixer 2, it finishes the current print;
+  a separate press starts another print.
+- At zero, a contrasting **BATH DONE** banner stays visible. Transfer the paper,
+  then press `EXE` once to start the next bath with its full duration. Holding
+  `EXE` does not advance multiple steps.
+- After Fixer 2, **PRINT DONE** appears; `EXE` starts another print with the same
+  times. `EXIT` from setup returns to the main menu.
+
+Elapsed time comes from gint's hardware RTC counter (128 ticks/second), including
+midnight rollover. A separate 50 ms timer wakes the UI; redraw delays do not
+accumulate in the countdown. RTC resolution is not a guarantee of clock accuracy:
+check the actual device against a reference clock. While the timer screen is open,
+OS menu/power-off shortcuts are disabled; use `EXIT` to leave it.
+
 ## Environment setup (macOS)
 
 Install the full toolchain (fxSDK + SH4 cross-GCC + gint) with the bundled script:
@@ -74,6 +122,14 @@ a private `.venv` with it automatically on first run (needs `python3`).
 > gint bypasses the Casio OS and drives the hardware directly, so the official Casio
 > emulator does not run them correctly. The primary test device is a **physical
 > calculator** (the USB iteration loop is fast, at least).
+
+## Automated tests
+
+Run `./tests/run.sh` from the repository root with a host C compiler (`cc`, or set
+`CC`). The tests use standard C assertions and AddressSanitizer/UndefinedBehaviorSanitizer;
+no calculator toolchain is needed. They cover the timer state machine and scripted
+screen interactions using gint stubs. See [tests/README.md](tests/README.md) for
+coverage and the physical-device checklist.
 
 ## License
 

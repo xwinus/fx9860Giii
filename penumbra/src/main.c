@@ -26,7 +26,7 @@ typedef struct {
 static const menu_item items[] = {
 	{ "Chemistry dilution", screen_dilution },
 	{ "Temp compensation",  screen_soon },
-	{ "Development timer",   screen_soon },
+	{ "Paper timer",        screen_paper_timer },
 };
 #define NITEMS ((int)(sizeof(items) / sizeof(items[0])))
 

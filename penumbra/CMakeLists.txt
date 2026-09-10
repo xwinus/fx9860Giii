@@ -12,6 +12,9 @@ set(SOURCES
   src/main.c
   src/ui.c
   src/dilution.c
+  src/paper_timer.c
+  src/paper_timer_view.c
+  src/paper_timer_screen.c
 )
 
 add_executable(penumbra ${SOURCES})
