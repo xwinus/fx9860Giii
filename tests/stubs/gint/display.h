@@ -1,7 +1,7 @@
 #ifndef TEST_GINT_DISPLAY_H
 #define TEST_GINT_DISPLAY_H
 
-enum { C_WHITE, C_BLACK, C_NONE };
+enum { C_WHITE, C_BLACK, C_NONE, C_INVERT };
 enum { DTEXT_LEFT, DTEXT_CENTER, DTEXT_RIGHT };
 enum { DTEXT_TOP, DTEXT_MIDDLE, DTEXT_BOTTOM };
 void dclear(int color);

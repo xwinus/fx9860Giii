@@ -3,7 +3,7 @@
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Vertical
-from textual.widgets import Label, ListItem, Static
+from textual.widgets import Footer, Label, ListItem, Static
 
 from .service import AddIn
 
@@ -45,16 +45,8 @@ class Metric(Vertical):
         self.query_one(".metric-value", Static).update(value)
 
 
-class DeviceArt(Static):
-    def render(self) -> Text:
-        return Text(
-            "╭────────────────────╮\n"
-            "│  CASIO             │\n"
-            "│  ┌──────────────┐  │\n"
-            "│  │  fx-9860GIII │  │\n"
-            "│  │  ADD-IN .g1a │  │\n"
-            "│  └──────────────┘  │\n"
-            "│  ▪ ▪ ▪ ▪ ▪ ▪       │\n"
-            "│  ▪ ▪ ▪ ▪ ▪ ▪       │\n"
-            "╰────────────────────╯", style="#8ae9b4",
-        )
+class WorkspaceFooter(Footer):
+    def compose(self) -> ComposeResult:
+        yield from super().compose()
+        # Textual sets one column per key. Let the narrow layout wrap to two rows.
+        self.styles.grid_size_columns = None

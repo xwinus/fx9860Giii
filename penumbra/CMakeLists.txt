@@ -12,6 +12,7 @@ set(SOURCES
   src/main.c
   src/ui.c
   src/dilution.c
+  src/dilution_screen.c
   src/paper_timer.c
   src/paper_timer_view.c
   src/paper_timer_screen.c

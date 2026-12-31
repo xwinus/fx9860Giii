@@ -25,7 +25,33 @@ static void draw_digit(int x, int digit)
 	}
 }
 
-void paper_timer_draw(const paper_timer *timer)
+void paper_setup_draw(const ui_intfield fields[PAPER_STAGES], int selected,
+	bool blink, bool invalid)
+{
+	dclear(C_WHITE);
+	dtext(1, 1, C_BLACK, "Paper timer");
+	dtext(75, 1, C_BLACK, "sec");
+	dtext(97, 1, C_BLACK, "mm:ss");
+	drect(0, 10, 127, 10, C_BLACK);
+	for(int i = 0; i < PAPER_STAGES; i++) {
+		int y = 13 + 10 * i;
+		int seconds = fields[i].value;
+		dtext(1, y, C_BLACK, paper_stage_names[i]);
+		ui_intfield_draw(&fields[i], 92, y, i == selected);
+		if(ui_intfield_valid(&fields[i]))
+			dprint_opt(126, y, C_BLACK, C_NONE, DTEXT_RIGHT, DTEXT_TOP,
+				"%02d:%02d", seconds / 60, seconds % 60);
+		else
+			dtext(97, y, C_BLACK, "--:--");
+	}
+	if(invalid)
+		ui_footer("DEL:fix 1-5999 sec");
+	else
+		ui_footer(blink ? "F1:blink ON  EXE:go" : "F1:blink OFF EXE:go");
+	dupdate();
+}
+
+void paper_timer_draw(const paper_timer *timer, bool flash)
 {
 	int seconds = paper_timer_seconds(timer);
 	dclear(C_WHITE);
@@ -70,5 +96,7 @@ void paper_timer_draw(const paper_timer *timer)
 	}
 	dtext_opt(64, 48, color, C_NONE, DTEXT_CENTER, DTEXT_TOP, status, -1);
 	dtext_opt(64, 63, color, C_NONE, DTEXT_CENTER, DTEXT_BOTTOM, hint, -1);
+	if(flash || timer->status == PAPER_PAUSED)
+		drect(0, 0, 127, 63, C_INVERT);
 	dupdate();
 }

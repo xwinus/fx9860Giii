@@ -21,12 +21,36 @@ cross-compiler). The output is a `.g1a` add-in that is transferred to the calcul
 |---------|-------------|--------|
 | [**penumbra/**](penumbra/) | A darkroom companion — a menu of calculations for black & white film and prints (chemistry dilution, development time/temperature compensation, development timer, f-stop printing, exposure rescaling…). | 🚧 in progress |
 
+### Menu and number entry
+
+Select a tool with the arrows and `EXE`, or press `F1` (MIX) for chemistry
+dilution and `F2` (TMR) for the paper timer. `EXIT` goes back one screen.
+The highlighted value is ready for replacement. Type the first digit to
+replace it and additional digits to append. `DEL` deletes the last digit.
+A `!` marks an invalid value. Correct it with `DEL` or reselect the field
+and type again. Leaving a screen with invalid inputs discards those edits.
+Valid settings are remembered until the add-in closes.
+
+### Chemistry dilution
+
+Use `F1` or up for the water parts in a 1+X mix (0–999). Use `F2` or down
+for the total volume (1–9999 ml). Stock and water amounts update as you type.
+For example, 1+19 at 1000 ml gives 50.0 ml stock and 950.0 ml water.
+If the stock would round to 0.0 ml, the screen warns about the small amount
+instead of showing a zero-stock recipe.
+
 ### Paper processing timer
 
 Penumbra's **Paper timer** follows four baths: **Developer → Stop bath → Fixer 1 →
 Fixer 2**. On the setup screen, select a bath with the up/down arrows and type its
-duration in seconds (1–5999); the first digit replaces the selected value and `DEL`
-deletes a digit. Settings last until the add-in closes.
+duration in seconds (1–5999). The right column previews the time as `MM:SS`.
+Pressing `EXE` with invalid times selects the first invalid bath for correction.
+
+**Blinking is on by default.** At the end of each bath, including the last
+fixer, the screen alternates between normal and inverted colors every half
+second until you continue or exit. Press `F1` on the setup screen to toggle
+blinking for this session. With blinking off, the completion banner stays
+visible and steady.
 
 The user-selected defaults target **ILFORD MULTIGRADE FB paper at 20°C**, with
 working-strength chemistry prepared at these dilutions (concentrate + water):
@@ -53,7 +77,8 @@ dilutions or processes; washing follows the final fixing bath.
 
 - `EXE` opens the ready screen; another `EXE` starts the developer countdown.
 - The running screen shows **32-pixel-tall MM:SS digits** and the bath number/name.
-- `F1` pauses/resumes. `EXIT` stops the session and returns to setup.
+- During the countdown, `F1` pauses or resumes. A paused timer uses a steady
+  inverted display. `EXIT` stops the session and returns to setup.
 - `EXE` also advances immediately from a running or paused bath, starting the
   next bath with its full duration. In Fixer 2, it finishes the current print;
   a separate press starts another print.
@@ -115,20 +140,24 @@ build size, and installation status. A dark theme with mint accents, clickable
 actions, focus states, and tooltips supports both mouse and keyboard use. The
 layout adapts to smaller terminals; the detail panel scrolls when needed.
 
-- USB detection runs in the background. The header and destination panel show
-  connection state; select the intended target when multiple USB volumes appear.
-- Install runs **build → transfer → checksum verification**, with an animated
-  activity indicator, elapsed time, and a completion notification.
+- USB detection runs in the background. **Select the calculator volume explicitly**
+  even when only one drive is available. Press `t`, choose the volume with
+  the arrow keys, and press Enter. If it disappears, the available disk
+  identifiers change, or a scan fails, select the volume again.
+- Install builds the add-in, writes a temporary file on the selected volume,
+  verifies its checksum, and replaces the installed file. A final checksum
+  verifies the installed copy. Allow enough space for both files during an update.
 - Build output is collapsible and opens automatically on failure. Builds work
   without a calculator; device actions become available when a target is selected.
-- Keys: `i` install/reinstall, `b` build, `e` emulate, `r` remove, `d` scan USB, `l` toggle output,
-  `q` quit. Use `Tab` to move focus, arrows to select an add-in, and `Ctrl+P` for
-  the command palette. Operations are serialized; quit after the current task ends.
+- Press `i` to install or reinstall, `b` to build, `e` to emulate, `x` to restart
+  the emulator, `r` to remove, `d` to scan USB, `l` to toggle output, and `q` to quit.
+  Use `Tab` to move focus, arrows to select an add-in, and `Ctrl+P` for the
+  command palette. Wait for the current operation to finish before quitting.
 
 The TUI uses [Textual](https://textual.textualize.io/) **8.2.8**. `./deploy.sh`
 provisions a private `.venv` and installs that version when needed (requires
 Python 3.10+). `deploy_tui.py` is the entry point; `deploy_tool/` separates the
-interface, widgets, stylesheet, and build/USB services.
+interface, widgets, stylesheet, emulator management, and build/USB services.
 
 ### Emulating an add-in on macOS
 
@@ -147,7 +176,11 @@ and opens a separate window without using USB. The `fx9750g3` profile covers
 the fx-9860GIII. Press **`b`** after editing to rebuild. With **File → Reload
 when the file changes** enabled, the emulator reloads the updated file.
 Pressing `e` again in the same TUI session reuses the running window for
-that file. Close the emulator separately when finished.
+that file. The emulator indicator shows **Not installed**, **Ready**, or
+**Running** for the selected add-in. While its window is running, press
+**`x`** or click **Restart** to rebuild and open a fresh emulator process,
+even when the file has not changed. Restart discards the emulated session.
+Close the emulator separately when finished.
 
 The setup script downloads a pinned source archive, verifies its SHA-256
 checksum, and builds `.tools/emucasiocalc`. If that file is absent, the TUI
@@ -159,8 +192,8 @@ behavior, and LCD readability checks.
 
 Run `./tests/run.sh` from the repository root with a host C compiler (`cc`, or set
 `CC`). The tests use standard C assertions and AddressSanitizer/UndefinedBehaviorSanitizer;
-no calculator toolchain is needed. They cover the timer state machine and scripted
-screen interactions using gint stubs. See [tests/README.md](tests/README.md) for
+no calculator toolchain is needed. They cover dilution arithmetic, input handling,
+the timer state machine, and scripted screen interactions using gint stubs. See [tests/README.md](tests/README.md) for
 coverage and the physical-device checklist.
 
 For the deployment tool, run

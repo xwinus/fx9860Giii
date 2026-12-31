@@ -11,11 +11,22 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryFile
-from threading import Thread
+from tempfile import NamedTemporaryFile
 from typing import Callable
 
+from .emulator import Emulator
+
 REPO = Path(__file__).resolve().parents[1]
+
+
+@dataclass(frozen=True)
+class UsbVolume:
+    """Compare the available disk identifiers as well as the mount path."""
+
+    path: Path
+    device: str = ""
+    volume_uuid: str = ""
+    disk_uuid: str = ""
 
 
 @dataclass(frozen=True)
@@ -74,12 +85,12 @@ def artifact_status(app: AddIn, volume: Path | None) -> tuple[str, int | None]:
 class DeployService:
     def __init__(self, root: Path = REPO) -> None:
         self.root = root
-        self._emulators: dict[Path, subprocess.Popen] = {}
+        self.emulator = Emulator(root)
 
     def discover(self) -> list[AddIn]:
         return discover_apps(self.root)
 
-    def volumes(self) -> list[Path]:
+    def volumes(self) -> list[UsbVolume]:
         root = Path("/Volumes")
         if not root.exists():
             return []
@@ -95,14 +106,17 @@ class DeployService:
                 continue
             info = plistlib.loads(result.stdout)
             if info.get("RemovableMedia") and info.get("BusProtocol") == "USB":
-                candidates.append(path)
+                candidates.append(UsbVolume(
+                    path, info.get("DeviceIdentifier", ""),
+                    info.get("VolumeUUID", ""), info.get("DiskUUID", ""),
+                ))
         return candidates
 
-    def inspect(self, apps: list[AddIn], volume: Path | None) -> list[tuple[str, int | None]]:
+    def inspect(self, apps: list[AddIn], volume: UsbVolume | None) -> list[tuple[str, int | None]]:
         results = []
         for app in apps:
             try:
-                results.append(artifact_status(app, volume))
+                results.append(artifact_status(app, volume.path if volume else None))
             except OSError:
                 results.append(("unreadable", None))
         return results
@@ -130,51 +144,44 @@ class DeployService:
             raise FileNotFoundError(f"Build completed without {app.filename}.")
         return artifact
 
-    def emulate(self, artifact: Path) -> bool:
-        """Launch a separate window, or return False if it already watches this file."""
-        artifact = artifact.resolve(strict=True)
-        previous = self._emulators.get(artifact)
-        if previous is not None and previous.poll() is None:
-            return False
+    def emulator_status(self, app: AddIn) -> str:
+        return self.emulator.status(app.artifact())
 
-        local = self.root / ".tools" / "emucasiocalc"
-        executable = local if local.is_file() else shutil.which("emucasiocalc")
-        if not executable:
-            raise FileNotFoundError("emuCasioCalc not found. Run ./install-emulator.sh first.")
+    def emulate(self, artifact: Path, *, restart: bool = False) -> bool:
+        return self.emulator.launch(artifact, restart=restart)
 
-        # Keep SDL output off the terminal and surface immediate startup failures.
-        with TemporaryFile() as log:
-            process = subprocess.Popen(
-                [executable, "--model", "fx9750g3", artifact],
-                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-            try:
-                code = process.wait(timeout=0.6)
-            except subprocess.TimeoutExpired:
-                self._emulators[artifact] = process
-                Thread(target=process.wait, daemon=True).start()
-                return True
-            log.seek(0)
-            reason = log.read(2000).decode(errors="replace").strip()
-            raise RuntimeError(f"emuCasioCalc exited during startup (code {code}). {reason}")
-
-    def _check_target(self, volume: Path) -> None:
+    def _check_target(self, volume: UsbVolume) -> None:
         if volume not in self.volumes():
-            raise OSError("The selected USB volume is no longer connected.")
+            raise OSError("The USB volume changed or disconnected. Select it again.")
 
-    def install(self, artifact: Path, volume: Path) -> None:
+    def install(self, artifact: Path, volume: UsbVolume) -> None:
         self._check_target(volume)
-        shutil.copy2(artifact, volume / artifact.name)
+        # Stage on the same volume so a failed copy never truncates an installed add-in.
+        pending = NamedTemporaryFile(dir=volume.path, prefix="", suffix=".tmp", delete=False)
+        staged = Path(pending.name)
+        try:
+            with pending, artifact.open("rb") as source:
+                shutil.copyfileobj(source, pending)
+                pending.flush()
+                os.fsync(pending.fileno())
+            self._verify_copy(artifact, staged)
+            self._check_target(volume)
+            staged.replace(volume.path / artifact.name)
+        finally:
+            staged.unlink(missing_ok=True)
         subprocess.run(["sync"], check=True)
 
-    def verify(self, artifact: Path, volume: Path) -> None:
-        if sha256(artifact) != sha256(volume / artifact.name):
+    def verify(self, artifact: Path, volume: UsbVolume) -> None:
+        self._verify_copy(artifact, volume.path / artifact.name)
+
+    @staticmethod
+    def _verify_copy(artifact: Path, copy: Path) -> None:
+        if sha256(artifact) != sha256(copy):
             raise OSError("The transferred file does not match the build. Install again.")
 
-    def remove(self, app: AddIn, volume: Path) -> None:
+    def remove(self, app: AddIn, volume: UsbVolume) -> None:
         self._check_target(volume)
-        target = volume / app.filename
+        target = volume.path / app.filename
         if not target.is_file():
             raise FileNotFoundError(f"{app.filename} is not installed on this volume.")
         target.unlink()

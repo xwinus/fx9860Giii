@@ -9,49 +9,46 @@
 /* User-selected ILFORD FB workflow at 20 C: MULTIGRADE 1+9,
  * ILFOSTOP 1+19, RAPID FIXER 1+4 in each bath (see README).
  * Editable values are retained while the add-in is open. */
-static ui_intfield durations[PAPER_STAGES] = {
-	{120, PAPER_MAX_SECONDS}, {30, PAPER_MAX_SECONDS},
-	{60, PAPER_MAX_SECONDS}, {60, PAPER_MAX_SECONDS},
-};
+static int durations[PAPER_STAGES] = {120, 30, 60, 60};
+static bool blink = true;
 
 static bool configure_times(paper_timer *timer)
 {
+	ui_intfield fields[PAPER_STAGES];
+	for(int i = 0; i < PAPER_STAGES; i++)
+		fields[i] = (ui_intfield){
+			.value = durations[i], .min = 1, .max = PAPER_MAX_SECONDS,
+		};
 	int field = 0;
-	bool editing = false;
-	bool invalid = false;
 	while(1) {
-		dclear(C_WHITE);
-		ui_title("Paper timer (sec)");
+		int invalid = -1;
 		for(int i = 0; i < PAPER_STAGES; i++) {
-			int y = 13 + 10 * i;
-			dprint(2, y, C_BLACK, "%c%s", i == field ? '>' : ' ',
-				paper_stage_names[i]);
-			dprint_opt(126, y, C_BLACK, C_NONE, DTEXT_RIGHT, DTEXT_TOP,
-				"%d", durations[i].value);
-		}
-		ui_footer(invalid ? "Use 1-5999 seconds" : "EXE:ready EXIT:menu");
-		dupdate();
-		key_event_t ev = getkey_opt(GETKEY_REP_ARROWS, NULL);
-		if(ev.key == KEY_EXIT)
-			return false;
-		if(ev.key == KEY_EXE) {
-			int seconds[PAPER_STAGES];
-			for(int i = 0; i < PAPER_STAGES; i++)
-				seconds[i] = durations[i].value;
-			if(paper_timer_init(timer, seconds, rtc_ticks()))
-				return true;
-			invalid = true;
-		} else if(ev.key == KEY_UP || ev.key == KEY_DOWN) {
-			field = (field + (ev.key == KEY_UP ? PAPER_STAGES - 1 : 1))
-				% PAPER_STAGES;
-			editing = false;
-		} else {
-			if(ui_key_digit(ev.key) >= 0 && !editing)
-				durations[field].value = 0;
-			if(ui_intfield_key(&durations[field], ev.key)) {
-				editing = true;
-				invalid = false;
+			if(!ui_intfield_valid(&fields[i])) {
+				invalid = i;
+				break;
 			}
+		}
+		paper_setup_draw(fields, field, blink, invalid >= 0);
+		int key = getkey_opt(GETKEY_REP_ARROWS, NULL).key;
+		if(key == KEY_EXIT || key == KEY_EXE) {
+			if(invalid < 0) {
+				for(int i = 0; i < PAPER_STAGES; i++)
+					durations[i] = fields[i].value;
+			}
+			if(key == KEY_EXIT)
+				return false;
+			if(invalid < 0)
+				return paper_timer_init(timer, durations, rtc_ticks());
+			fields[field].editing = false;
+			field = invalid;
+		} else if(key == KEY_UP || key == KEY_DOWN) {
+			fields[field].editing = false;
+			field = (field + (key == KEY_UP ? PAPER_STAGES - 1 : 1))
+				% PAPER_STAGES;
+		} else if(key == KEY_F1) {
+			blink = !blink;
+		} else {
+			ui_intfield_key(&fields[field], key);
 		}
 	}
 }
@@ -74,13 +71,23 @@ static void run_timer(paper_timer *timer)
 	int last_seconds = -1;
 	int last_stage = -1;
 	paper_timer_status last_status = PAPER_READY;
+	bool last_flash = false;
+	uint32_t alert_start = 0;
 	while(1) {
 		refresh = 0;
-		paper_timer_update(timer, rtc_ticks());
+		uint32_t now = rtc_ticks();
+		paper_timer_update(timer, now);
+		if(timer->status != last_status)
+			alert_start = now;
+		bool done = timer->status == PAPER_WAITING || timer->status == PAPER_FINISHED;
+		/* A full blink lasts one second. A day contains whole periods. */
+		bool flash = blink && done && (now + PAPER_TICKS_PER_DAY - alert_start)
+			% PAPER_TICKS_PER_SECOND < PAPER_TICKS_PER_SECOND / 2;
 		int seconds = paper_timer_seconds(timer);
 		if(seconds != last_seconds || timer->status != last_status
-			|| timer->stage != last_stage) {
-			paper_timer_draw(timer);
+			|| timer->stage != last_stage || flash != last_flash) {
+			paper_timer_draw(timer, flash);
+			last_flash = flash;
 			last_seconds = seconds;
 			last_stage = timer->stage;
 			last_status = timer->status;
