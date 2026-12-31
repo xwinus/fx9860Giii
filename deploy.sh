@@ -11,6 +11,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")" && pwd)"
 VENV="$REPO/.venv"
 PY="$VENV/bin/python"
+TEXTUAL_REQUIREMENT="textual==8.2.8"
 
 if ! command -v python3 >/dev/null 2>&1; then
     echo "python3 is required (install it via Homebrew: brew install python3)." >&2
@@ -23,13 +24,12 @@ if [ ! -x "$PY" ]; then
     echo "Setting up the TUI environment (one-time)…"
     python3 -m venv "$VENV"
     "$VENV/bin/pip" install --quiet --upgrade pip
-    "$VENV/bin/pip" install --quiet textual
 fi
 
-# Self-heal if the venv exists but Textual is missing/broken.
-if ! "$PY" -c "import textual" >/dev/null 2>&1; then
-    echo "Installing Textual…"
-    "$VENV/bin/pip" install --quiet textual
+# Keep existing environments on the version used for UI and Pilot validation.
+if ! "$PY" -c 'import sys, textual; from importlib.metadata import version; name, expected = sys.argv[1].split("=="); sys.exit(version(name) != expected)' "$TEXTUAL_REQUIREMENT" >/dev/null 2>&1; then
+    echo "Installing $TEXTUAL_REQUIREMENT…"
+    "$VENV/bin/pip" install --quiet "$TEXTUAL_REQUIREMENT"
 fi
 
 exec "$PY" "$REPO/deploy_tui.py" "$@"

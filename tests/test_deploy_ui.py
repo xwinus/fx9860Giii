@@ -1,0 +1,200 @@
+"""Textual Pilot tests; all operations use temporary files and a fake USB device."""
+
+import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from textual.widgets import Button, Collapsible, Select, Static
+
+from deploy_tool.app import DeployApp
+from deploy_tool.service import AddIn, DeployService
+
+
+class FakeService(DeployService):
+    def __init__(self, root: Path):
+        super().__init__(root)
+        project = root / "penumbra"
+        project.mkdir()
+        self.item = AddIn("Penumbra", project, "Penumbra.g1a")
+        (project / self.item.filename).write_bytes(b"build")
+        self.devices = []
+        self.calls = []
+        self.fail = ""
+        self.empty = False
+        self.installed = False
+        self.gate = None
+
+    def discover(self):
+        return [] if self.empty else [self.item]
+
+    def volumes(self):
+        if self.fail == "scan":
+            raise OSError("USB scan failed")
+        return self.devices.copy()
+
+    def inspect(self, apps, volume):
+        status = "offline" if volume is None else "match" if self.installed else "absent"
+        return [(status, 5) for _ in apps]
+
+    async def build(self, app, output):
+        self.calls.append("build")
+        output("[100%] Build output with [literal brackets]")
+        if self.gate is not None:
+            await self.gate.wait()
+        if self.fail == "build":
+            raise RuntimeError("Compiler failed [details]")
+        return app.artifact()
+
+    def install(self, artifact, volume):
+        self.calls.append("install")
+        if volume not in self.devices:
+            raise OSError("USB disconnected")
+        self.installed = True
+
+    def verify(self, artifact, volume):
+        self.calls.append("verify")
+        if self.fail == "verify":
+            raise OSError("Checksum mismatch")
+
+    def remove(self, app, volume):
+        self.calls.append("remove")
+        self.installed = False
+
+
+class DeployUITests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.service = FakeService(self.root)
+
+    async def settle(self, app, pilot):
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    async def test_offline_build_and_keyboard_shortcut(self):
+        app = DeployApp(self.service)
+        async with app.run_test(size=(120, 44)) as pilot:
+            await self.settle(app, pilot)
+            self.assertTrue(app.query_one("#install", Button).disabled)
+            self.assertFalse(app.query_one("#build", Button).disabled)
+            await pilot.press("b")
+            await self.settle(app, pilot)
+            self.assertEqual(self.service.calls, ["build"])
+            self.assertEqual(str(app.query_one("#task-title", Static).content), "Build complete")
+
+    async def test_connected_install_and_remove_buttons(self):
+        self.service.devices = [self.root / "CASIO"]
+        app = DeployApp(self.service)
+        async with app.run_test(size=(120, 44)) as pilot:
+            await self.settle(app, pilot)
+            self.assertEqual(app.target, self.service.devices[0])
+            await pilot.click("#install")
+            await self.settle(app, pilot)
+            self.assertEqual(self.service.calls, ["build", "install", "verify"])
+            self.assertFalse(app.query_one("#remove", Button).disabled)
+            self.assertEqual(str(app.query_one("#task-title", Static).content), "Installed & verified")
+            await pilot.click("#remove")
+            await self.settle(app, pilot)
+            self.assertEqual(self.service.calls[-1], "remove")
+            self.assertTrue(app.query_one("#remove", Button).disabled)
+
+    async def test_multiple_volumes_require_selection(self):
+        self.service.devices = [self.root / "Backup", self.root / "CASIO"]
+        app = DeployApp(self.service)
+        async with app.run_test(size=(120, 44)) as pilot:
+            await self.settle(app, pilot)
+            self.assertIsNone(app.target)
+            self.assertTrue(app.query_one("#install", Button).disabled)
+            app.query_one("#target", Select).value = str(self.service.devices[1])
+            await self.settle(app, pilot)
+            self.assertEqual(app.target, self.service.devices[1])
+            self.assertFalse(app.query_one("#install", Button).disabled)
+
+    async def test_build_failure_reveals_output(self):
+        self.service.fail = "build"
+        app = DeployApp(self.service)
+        async with app.run_test(size=(120, 44)) as pilot:
+            await self.settle(app, pilot)
+            await pilot.press("b")
+            await self.settle(app, pilot)
+            self.assertFalse(app.busy)
+            self.assertFalse(app.query_one("#output", Collapsible).collapsed)
+            self.assertTrue(app.query_one("#activity").has_class("failed"))
+            self.assertIn("[details]", str(app.query_one("#task-detail", Static).content))
+
+    async def test_duplicate_actions_blocked_and_device_unplugged(self):
+        self.service.devices = [self.root / "CASIO"]
+        self.service.gate = asyncio.Event()
+        app = DeployApp(self.service)
+        async with app.run_test(size=(120, 44)) as pilot:
+            await self.settle(app, pilot)
+            await pilot.press("i", "i", "b", "r")
+            await pilot.pause()
+            self.assertTrue(app.busy)
+            self.assertEqual(self.service.calls, ["build"])
+            self.assertTrue(app.query_one("#build", Button).disabled)
+            self.service.devices = []
+            self.service.gate.set()
+            await self.settle(app, pilot)
+            self.assertEqual(self.service.calls, ["build", "install"])
+            self.assertTrue(app.query_one("#activity").has_class("failed"))
+            self.assertIsNone(app.target)
+
+    async def test_verification_failure_does_not_report_success(self):
+        self.service.devices = [self.root / "CASIO"]
+        self.service.fail = "verify"
+        app = DeployApp(self.service)
+        async with app.run_test(size=(120, 44)) as pilot:
+            await self.settle(app, pilot)
+            await pilot.press("i")
+            await self.settle(app, pilot)
+            self.assertTrue(app.query_one("#activity").has_class("failed"))
+            self.assertEqual(str(app.query_one("#task-title", Static).content), "Operation failed")
+
+    async def test_empty_repository(self):
+        self.service.empty = True
+        app = DeployApp(self.service)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await self.settle(app, pilot)
+            self.assertTrue(app.query_one("#empty-library").display)
+            self.assertTrue(app.query_one("#build", Button).disabled)
+            await pilot.press("b", "i", "r")
+            self.assertEqual(self.service.calls, [])
+
+    async def test_scan_error_and_recovery(self):
+        self.service.devices = [self.root / "CASIO"]
+        app = DeployApp(self.service)
+        async with app.run_test(size=(120, 44)) as pilot:
+            await self.settle(app, pilot)
+            self.service.fail = "scan"
+            await app.refresh_devices().wait()
+            self.assertIsNone(app.target)
+            self.assertTrue(app.query_one("#install", Button).disabled)
+            self.service.fail = ""
+            await app.refresh_devices().wait()
+            self.assertEqual(app.target, self.service.devices[0])
+
+    async def test_compact_layout_output_and_command_palette(self):
+        app = DeployApp(self.service)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await self.settle(app, pilot)
+            self.assertTrue(app.has_class("compact"))
+            self.assertTrue(app.has_class("short"))
+            self.assertLess(app.query_one("#build").region.bottom, app.size.height)
+            await pilot.press("l")
+            await pilot.pause()
+            self.assertFalse(app.query_one("#output", Collapsible).collapsed)
+            await pilot.press("ctrl+p")
+            await pilot.pause()
+            self.assertEqual(type(app.screen).__name__, "CommandPalette")
+            await pilot.press("escape")
+            await pilot.resize_terminal(60, 30)
+            await pilot.pause()
+            self.assertTrue(app.has_class("narrow"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,38 +2,35 @@
 
 ## Project Structure & Module Organization
 
-This repository contains Casio fx-9860GIII add-ins written in C using gint and fxSDK. `penumbra/` is a darkroom companion:
+Keep each Casio fx-9860GIII add-in in a separate top-level directory. The deployment tool discovers `generate_g1a()` in each project's `CMakeLists.txt`.
 
-- `penumbra/src/main.c`: menu and screen dispatch.
-- `penumbra/src/ui.c` and `ui.h`: shared drawing and input helpers.
-- `penumbra/src/<feature>.c`: feature screens, declared in `screens.h`.
-- `penumbra/assets-fx/icon.png`: calculator menu icon.
-- `penumbra/CMakeLists.txt`: source registration, compiler options, and `.g1a` packaging.
+Penumbra is a darkroom companion written in C with gint. In `penumbra/src/`, `main.c` dispatches screens, `ui.c` provides shared helpers, and `dilution.c` handles chemistry dilution. The four-bath timer separates logic (`paper_timer.c`), input and timing (`paper_timer_screen.c`), and drawing (`paper_timer_view.c`). Register sources in `penumbra/CMakeLists.txt`, which packages `assets-fx/icon.png`.
 
-Root scripts provide toolchain installation (`install-toolchain.sh`) and deployment (`deploy.sh`, `deploy_tui.py`). Keep future add-ins in separate top-level directories. No dedicated tests directory currently exists.
+`deploy_tui.py` launches the Textual app in `deploy_tool/`. Keep UI changes in `app.py`, `widgets.py`, and `deploy.tcss`. Put build and USB operations in `service.py`.
 
-## Build, Test, and Development Commands
+## Build & Deployment
 
-Run these from the repository root:
+Run commands from the repository root.
 
-- `./install-toolchain.sh --help`: inspect macOS toolchain setup options.
-- `./install-toolchain.sh`: install fxSDK, the SH cross-compiler, and gint into `~/.local`.
-- `fxsdk --version` and `sh-elf-gcc --version`: verify tool availability; include `~/.local/bin` on `PATH`.
-- `(cd penumbra && fxsdk build-fx)`: build `penumbra/Penumbra.g1a`.
-- `./deploy.sh`: launch the Textual TUI; `b` builds and `i` installs onto the USB-mounted calculator. The launcher provisions `.venv` automatically.
+- `./install-toolchain.sh` installs fxSDK, the SH cross-compiler, and gint on macOS. Add `~/.local/bin` to `PATH`. Use `--help` for options.
+- `(cd penumbra && fxsdk build-fx)` builds `penumbra/Penumbra.g1a`.
+- `./deploy.sh` prepares `.venv` and launches Textual. Press `b` to build offline or `q` to quit. Select the calculator's USB volume before pressing `i` to build, install, and verify.
 
 ## Coding Style & Naming Conventions
 
-Use English for code, comments, and documentation. Match existing C style: tab indentation, snake_case identifiers, uppercase macros, and function opening braces on separate lines. Python uses four spaces, snake_case functions, and PascalCase classes. No formatter or linter is configured; C builds enable `-Wall -Wextra`.
+Use English for code, comments, and documentation. C uses tabs, snake_case identifiers, uppercase macros, and function opening braces on separate lines. Python uses four spaces, snake_case functions, and PascalCase classes. C builds enable `-Wall -Wextra`. No formatter or linter is configured.
 
-Keep files focused and below 500 lines. Implement screens as `screen_<feature>()`, returning on `KEY_EXIT`, and register sources in CMake. Prefer integer arithmetic; respect the 128×64 display, footer space, limited RAM, and eight-character internal add-in name. Consult Context7 for dependency versions and API documentation when changing integrations.
+Keep files focused and under 500 lines. Declare `screen_<feature>()` in `screens.h` and handle `KEY_EXIT`. Conserve RAM, prefer integer arithmetic, and reserve footer space on the 128×64 display. Limit internal names to eight characters. Check dependency versions and APIs in Context7.
 
 ## Testing Guidelines
 
-No automated framework, test command, or coverage threshold is configured. For new functionality, add at least three unit tests under `tests/`: expected behavior, a boundary case, and error handling. Update affected tests after logic changes and document their runner.
+- `./tests/run.sh` runs C11 timer and UI tests with assertions, AddressSanitizer, UndefinedBehaviorSanitizer, and gint stubs in `tests/stubs/gint/`. Set `CC` to override the host compiler.
+- After running `./deploy.sh`, use `.venv/bin/python -m unittest discover -s tests -p 'test_deploy_*.py'` for deployment service and headless Textual Pilot tests.
 
-Build changed add-ins and verify navigation, input limits, calculations, and layout on a physical calculator. Report checks requiring hardware separately from completed validation.
+Add at least three unit tests per feature covering expected behavior, a boundary, and an error. Use `tests/test_<module>.c` or `tests/test_deploy_<module>.py`. Update tests alongside logic. No coverage threshold is configured.
+
+Build changed add-ins and follow [the hardware checklist](tests/README.md) on a physical calculator. Report device checks separately from automated results.
 
 ## Commit & Pull Request Guidelines
 
-History uses concise imperative subjects, optionally scoped, such as `Penumbra: add main menu and chemistry dilution screen`. Follow that pattern. PRs should explain behavior changes, link relevant issues, and record build/test results; include device photos for UI changes when available. Exclude generated binaries, build directories, and virtual environments. Commit and push only when explicitly requested.
+Use concise imperative subjects such as `Penumbra: add four-bath paper processing timer`. PRs should explain changes, link relevant issues, report build and test results, and include UI photos when available. Exclude binaries, build directories, and virtual environments. Commit and push only when explicitly requested.

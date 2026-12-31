@@ -1,0 +1,154 @@
+"""Host tests for package discovery, status, and USB operations."""
+
+import asyncio
+from pathlib import Path
+import plistlib
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from deploy_tool.service import AddIn, DeployService, artifact_status, discover_apps
+
+
+class ServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.project = self.root / "penumbra"
+        self.project.mkdir()
+        self.app = AddIn("Penumbra", self.project, "Penumbra.g1a")
+        self.volume = self.root / "USB"
+        self.volume.mkdir()
+        self.service = DeployService(self.root)
+
+    def test_discovery_expected(self):
+        (self.project / "CMakeLists.txt").write_text(
+            'generate_g1a(TARGET penumbra OUTPUT "Penumbra.g1a" NAME "Penumbra")'
+        )
+        self.assertEqual(discover_apps(self.root), [self.app])
+
+    def test_discovery_empty_and_commented_project(self):
+        self.assertEqual(discover_apps(self.root), [])
+        (self.project / "CMakeLists.txt").write_text('# generate_g1a(NAME "Ignored")')
+        self.assertEqual(discover_apps(self.root), [])
+
+    def test_discovery_rejects_output_outside_volume(self):
+        (self.project / "CMakeLists.txt").write_text('generate_g1a(OUTPUT "../bad.g1a")')
+        with self.assertRaises(ValueError):
+            discover_apps(self.root)
+
+    def test_artifact_status_matches_and_changes(self):
+        local = self.project / self.app.filename
+        local.write_bytes(b"build")
+        self.assertEqual(artifact_status(self.app, None), ("offline", 5))
+        self.assertEqual(artifact_status(self.app, self.volume), ("absent", 5))
+        installed = self.volume / self.app.filename
+        installed.write_bytes(b"build")
+        self.assertEqual(artifact_status(self.app, self.volume), ("match", 5))
+        installed.write_bytes(b"older")
+        self.assertEqual(artifact_status(self.app, self.volume), ("differ", 5))
+
+    def test_installed_without_local_build(self):
+        (self.volume / self.app.filename).write_bytes(b"installed")
+        self.assertEqual(artifact_status(self.app, self.volume), ("present", None))
+
+    def test_status_io_error_is_reported(self):
+        with patch("deploy_tool.service.artifact_status", side_effect=PermissionError):
+            self.assertEqual(self.service.inspect([self.app], self.volume), [("unreadable", None)])
+
+    def test_detect_only_removable_usb(self):
+        external = self.root / "external"
+        external.mkdir()
+        internal = self.root / "internal"
+        internal.mkdir()
+        records = [
+            {"RemovableMedia": True, "BusProtocol": "USB"},
+            {"RemovableMedia": False, "BusProtocol": "USB"},
+            {"RemovableMedia": False, "BusProtocol": "Apple Fabric"},
+        ]
+        responses = [SimpleNamespace(returncode=0, stdout=plistlib.dumps(item)) for item in records]
+        with patch.object(Path, "exists", return_value=True), patch.object(
+            Path, "iterdir", return_value=iter([self.volume, external, internal])
+        ), patch("deploy_tool.service.subprocess.run", side_effect=responses):
+            self.assertEqual(self.service.volumes(), [self.volume])
+
+    def test_detect_empty_and_failed_disk_info(self):
+        with patch.object(Path, "exists", return_value=False):
+            self.assertEqual(self.service.volumes(), [])
+        with patch.object(Path, "exists", return_value=True), patch.object(
+            Path, "iterdir", return_value=iter([self.volume])
+        ), patch("deploy_tool.service.subprocess.run", return_value=SimpleNamespace(returncode=1)):
+            self.assertEqual(self.service.volumes(), [])
+
+    def test_detect_malformed_response_raises(self):
+        with patch.object(Path, "exists", return_value=True), patch.object(
+            Path, "iterdir", return_value=iter([self.volume])
+        ), patch("deploy_tool.service.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=b"broken")):
+            with self.assertRaises(plistlib.InvalidFileException):
+                self.service.volumes()
+
+    def test_install_verify_and_remove(self):
+        artifact = self.project / self.app.filename
+        artifact.write_bytes(b"new build")
+        with patch.object(self.service, "volumes", return_value=[self.volume]), patch("deploy_tool.service.subprocess.run"):
+            self.service.install(artifact, self.volume)
+            self.service.verify(artifact, self.volume)
+            self.service.remove(self.app, self.volume)
+        self.assertFalse((self.volume / self.app.filename).exists())
+
+    def test_disconnected_target_is_not_written(self):
+        artifact = self.project / self.app.filename
+        artifact.write_bytes(b"build")
+        with patch.object(self.service, "volumes", return_value=[]):
+            with self.assertRaises(OSError):
+                self.service.install(artifact, self.volume)
+            with self.assertRaises(OSError):
+                self.service.remove(self.app, self.volume)
+        self.assertEqual(list(self.volume.iterdir()), [])
+
+    def test_verify_mismatch_and_remove_missing_file(self):
+        artifact = self.project / self.app.filename
+        artifact.write_bytes(b"new build")
+        installed = self.volume / self.app.filename
+        installed.write_bytes(b"wrong")
+        with self.assertRaises(OSError):
+            self.service.verify(artifact, self.volume)
+        installed.unlink()
+        with patch.object(self.service, "volumes", return_value=[self.volume]):
+            with self.assertRaises(FileNotFoundError):
+                self.service.remove(self.app, self.volume)
+
+
+class BuildTests(unittest.IsolatedAsyncioTestCase):
+    async def run_build(self, *, code=0, artifact=True):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            app = AddIn("Demo", root, "Demo.g1a")
+            if artifact:
+                (root / app.filename).write_bytes(b"build")
+            stream = asyncio.StreamReader()
+            stream.feed_data(b"[100%] Built target [demo]\n")
+            stream.feed_eof()
+            process = SimpleNamespace(stdout=stream, returncode=code, wait=AsyncMock(return_value=code))
+            output = []
+            with patch("deploy_tool.service.asyncio.create_subprocess_exec", new=AsyncMock(return_value=process)):
+                result = await DeployService(root).build(app, output.append)
+                self.assertEqual(result.name, app.filename)
+                self.assertEqual(output, ["[100%] Built target [demo]"])
+
+    async def test_build_success(self):
+        await self.run_build()
+
+    async def test_build_success_without_artifact(self):
+        with self.assertRaises(FileNotFoundError):
+            await self.run_build(artifact=False)
+
+    async def test_build_failure(self):
+        with self.assertRaisesRegex(RuntimeError, "code 2"):
+            await self.run_build(code=2)
+
+
+if __name__ == "__main__":
+    unittest.main()

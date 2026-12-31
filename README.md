@@ -110,13 +110,25 @@ its `.g1a` onto that volume. The bundled TUI handles build + detect + copy:
 ./deploy.sh                # full-screen TUI: install / reinstall / remove
 ```
 
-It auto-discovers every add-in in the repo, builds them, and copies the `.g1a` to the
-calculator. A fixed status bar shows the USB connection state live — **green** when the
-calculator is mounted, **red** when it isn't (with on-screen guidance). Keys: `i` install,
-`b` build only, `r` remove, `d` re-detect, `q` quit.
+The **fx deploy** workspace discovers add-ins and shows a library, package details,
+build size, and installation status. A dark theme with mint accents, clickable
+actions, focus states, and tooltips supports both mouse and keyboard use. The
+layout adapts to smaller terminals; the detail panel scrolls when needed.
 
-The TUI is built with [Textual](https://textual.textualize.io/); `./deploy.sh` provisions
-a private `.venv` with it automatically on first run (needs `python3`).
+- USB detection runs in the background. The header and destination panel show
+  connection state; select the intended target when multiple USB volumes appear.
+- Install runs **build → transfer → checksum verification**, with an animated
+  activity indicator, elapsed time, and a completion notification.
+- Build output is collapsible and opens automatically on failure. Builds work
+  without a calculator; device actions become available when a target is selected.
+- Keys: `i` install/reinstall, `b` build, `r` remove, `d` scan USB, `l` toggle output,
+  `q` quit. Use `Tab` to move focus, arrows to select an add-in, and `Ctrl+P` for
+  the command palette. Operations are serialized; quit after the current task ends.
+
+The TUI uses [Textual](https://textual.textualize.io/) **8.2.8**. `./deploy.sh`
+provisions a private `.venv` and installs that version when needed (requires
+Python 3.10+). `deploy_tui.py` is the entry point; `deploy_tool/` separates the
+interface, widgets, stylesheet, and build/USB services.
 
 > **Note on testing:** there is no reliable emulator for gint add-ins on macOS —
 > gint bypasses the Casio OS and drives the hardware directly, so the official Casio
@@ -130,6 +142,11 @@ Run `./tests/run.sh` from the repository root with a host C compiler (`cc`, or s
 no calculator toolchain is needed. They cover the timer state machine and scripted
 screen interactions using gint stubs. See [tests/README.md](tests/README.md) for
 coverage and the physical-device checklist.
+
+For the deployment tool, run
+`.venv/bin/python -m unittest discover -s tests -p 'test_deploy_*.py'` after the
+launcher has provisioned its environment. These tests use temporary files and
+Textual's headless Pilot; they do not install or remove anything on a calculator.
 
 ## License
 

@@ -47,10 +47,14 @@ block there).
 
 ## Deploy tool
 
-`deploy.sh` launches `deploy_tui.py`, a **Textual** full-screen TUI (auto-provisions a
-`.venv` on first run). It auto-discovers add-ins, live-detects the mounted calculator,
-shows a colored status bar, and builds/installs/removes. Hash-compares the local `.g1a`
-vs. the one on the calc to show install status.
+`deploy.sh` provisions Textual 8.2.8 in `.venv` and launches `deploy_tui.py`.
+The implementation is in `deploy_tool/`: `app.py` orchestrates the workspace,
+`widgets.py` contains visual elements, `deploy.tcss` owns responsive styling, and
+`service.py` handles discovery, USB, builds, and checksum verification.
+Blocking device/file operations run through `asyncio.to_thread`; builds stream
+output asynchronously. Multiple USB candidates require target selection. Keep
+actions serialized and errors visible in the activity panel and expandable log.
+Test with `.venv/bin/python -m unittest discover -s tests -p 'test_deploy_*.py'`.
 
 ## UI conventions (penumbra code)
 

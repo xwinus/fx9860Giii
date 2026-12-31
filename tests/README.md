@@ -19,6 +19,27 @@ The stubs test application behavior, not the real keyboard scanner, LCD, or RTC.
 There is no numerical coverage threshold. Add expected, boundary, and error tests
 for new functionality; keep tests in this directory as `test_<module>.c`.
 
+## Deployment workspace
+
+After `./deploy.sh` provisions its environment, run:
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p 'test_deploy_*.py'
+```
+
+The Python tests use standard-library `unittest`, temporary directories, and
+Textual's headless Pilot. `test_deploy_service.py` covers discovery, file status,
+USB filtering, build output/errors, transfer verification, and removal.
+`test_deploy_ui.py` covers keyboard/mouse actions, empty/offline states, explicit
+USB selection, failure recovery, disconnected devices, duplicate actions, the
+command palette, and terminal resizing. Device operations use a fake service;
+these tests never write to a connected calculator.
+
+For visual review, use `DeployApp.run_test(size=(120, 44))` and
+`app.export_screenshot()` to export SVG; also inspect 80×24 and 60×30 layouts.
+Test a real build with `b`. Physical USB detection, copying, and removal still
+need a connected calculator for end-to-end validation.
+
 ## Physical calculator checks
 
 1. Build with `(cd penumbra && fxsdk build-fx)` and install using `./deploy.sh`.
