@@ -17,6 +17,7 @@ cmake_install.cmake
 fx9860g-toolchain-logs/
 
 # --- deploy TUI virtualenv / Python cache ---
+.tools/
 .venv/
 __pycache__/
 *.pyc

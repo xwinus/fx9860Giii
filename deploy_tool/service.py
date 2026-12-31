@@ -1,4 +1,4 @@
-"""Filesystem, build, and USB operations, independent of the interface."""
+"""Filesystem, build, emulator, and USB operations."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryFile
+from threading import Thread
 from typing import Callable
 
 REPO = Path(__file__).resolve().parents[1]
@@ -72,6 +74,7 @@ def artifact_status(app: AddIn, volume: Path | None) -> tuple[str, int | None]:
 class DeployService:
     def __init__(self, root: Path = REPO) -> None:
         self.root = root
+        self._emulators: dict[Path, subprocess.Popen] = {}
 
     def discover(self) -> list[AddIn]:
         return discover_apps(self.root)
@@ -126,6 +129,35 @@ class DeployService:
         if artifact is None:
             raise FileNotFoundError(f"Build completed without {app.filename}.")
         return artifact
+
+    def emulate(self, artifact: Path) -> bool:
+        """Launch a separate window, or return False if it already watches this file."""
+        artifact = artifact.resolve(strict=True)
+        previous = self._emulators.get(artifact)
+        if previous is not None and previous.poll() is None:
+            return False
+
+        local = self.root / ".tools" / "emucasiocalc"
+        executable = local if local.is_file() else shutil.which("emucasiocalc")
+        if not executable:
+            raise FileNotFoundError("emuCasioCalc not found. Run ./install-emulator.sh first.")
+
+        # Keep SDL output off the terminal and surface immediate startup failures.
+        with TemporaryFile() as log:
+            process = subprocess.Popen(
+                [executable, "--model", "fx9750g3", artifact],
+                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            try:
+                code = process.wait(timeout=0.6)
+            except subprocess.TimeoutExpired:
+                self._emulators[artifact] = process
+                Thread(target=process.wait, daemon=True).start()
+                return True
+            log.seek(0)
+            reason = log.read(2000).decode(errors="replace").strip()
+            raise RuntimeError(f"emuCasioCalc exited during startup (code {code}). {reason}")
 
     def _check_target(self, volume: Path) -> None:
         if volume not in self.volumes():

@@ -19,6 +19,13 @@ from textual.widgets import Button, Collapsible, Footer, Label, ListView, Progre
 from .service import AddIn, DeployService
 from .widgets import AppItem, DeviceArt, Metric, STATUS
 
+STEPS = {
+    "install": ("BUILD", "TRANSFER", "VERIFY"),
+    "build": ("BUILD",),
+    "emulate": ("BUILD", "EMULATE"),
+    "remove": ("REMOVE",),
+}
+
 
 class DeployApp(App):
     TITLE = "fx deploy"
@@ -27,8 +34,9 @@ class DeployApp(App):
     BINDINGS = [
         Binding("i", "install", "Install"),
         Binding("b", "build", "Build"),
+        Binding("e", "emulate", "Emulate"),
         Binding("r", "remove", "Remove"),
-        Binding("d", "detect", "Scan USB"),
+        Binding("d", "detect", "Scan"),
         Binding("l", "output", "Output"),
         Binding("q", "quit", "Quit"),
     ]
@@ -46,6 +54,7 @@ class DeployApp(App):
         self.candidates: list[Path] = []
         self.statuses = [("offline", None) for _ in self.addins]
         self.busy = False
+        self.steps = STEPS["install"]
         self.scanning = False
         self.selected_index = 0
         self.register_theme(Theme(
@@ -78,7 +87,7 @@ class DeployApp(App):
                         yield Static("Choose an add-in", id="app-title", markup=False)
                         yield Static("Build something for your calculator.", id="app-path", markup=False)
                         yield Static("LOCAL ONLY", id="install-badge")
-                        yield Static("Build locally. Transfer over USB. Ready to run.", id="hero-caption")
+                        yield Static("Run locally in the emulator or install over USB.", id="hero-caption")
                     yield DeviceArt(id="device-art")
                 with Horizontal(id="metrics"):
                     yield Metric("PACKAGE", id="package-metric")
@@ -90,13 +99,14 @@ class DeployApp(App):
                     yield Static("USB detection runs in the background.", id="device-help", markup=False)
                     yield Select([], prompt="Select a USB volume", id="target", compact=True)
                 with Horizontal(id="actions"):
-                    yield Button("Install  →", id="install", variant="success")
-                    yield Button("Build only", id="build")
+                    yield Button("Install", id="install", variant="success")
+                    yield Button("Build", id="build")
+                    yield Button("Emulate", id="emulate")
                     yield Button("Remove", id="remove", variant="error")
                 with Vertical(id="activity"):
                     yield Label("02  /  ACTIVITY", classes="eyebrow")
                     yield Static("Ready when you are.", id="task-title", markup=False)
-                    yield Static("Select an add-in, then build or install it.", id="task-detail", markup=False)
+                    yield Static("Select an add-in to build, emulate, or install.", id="task-detail", markup=False)
                     yield Static("01  BUILD    ───    02  TRANSFER    ───    03  VERIFY", id="pipeline")
                     yield ProgressBar(total=1, show_eta=False, show_percentage=False, id="progress")
                 with Collapsible(title="Build output", collapsed=True, id="output"):
@@ -110,6 +120,7 @@ class DeployApp(App):
         self.query_one("#progress").display = False
         self.query_one("#install").tooltip = "Build, transfer, and verify the selected add-in (i)"
         self.query_one("#build").tooltip = "Build locally without a calculator (b)"
+        self.query_one("#emulate").tooltip = "Build and run locally in emuCasioCalc (e)"
         self.query_one("#remove").tooltip = "Remove the selected add-in from the chosen USB volume (r)"
         self.show_addin()
         self.query_one("#apps", ListView).focus()
@@ -122,6 +133,8 @@ class DeployApp(App):
     def on_resize(self, event: events.Resize) -> None:
         self.set_class(event.size.width < 95, "compact")
         self.set_class(event.size.width < 65, "narrow")
+        self.set_class(event.size.width < 59 or 65 <= event.size.width < 80, "wrap-actions")
+        self.query_one(Footer).compact = event.size.width < 95
         self.set_class(event.size.height < 34, "short")
 
     @property
@@ -145,24 +158,21 @@ class DeployApp(App):
             self.query_one("#package-metric", Metric).set_value(item.filename)
             self.query_one("#size-metric", Metric).set_value(f"{size / 1024:.1f} KiB" if size is not None else "Not built yet")
             self.query_one("#platform-metric", Metric).set_value("fx-9860GIII")
-            self.query_one("#install", Button).label = "Reinstall  →" if status in ("match", "present") else "Install  →"
+            self.query_one("#install", Button).label = "Reinstall" if status in ("match", "present") else "Install"
         self.sync_actions()
 
     def sync_actions(self) -> None:
-        available = self.selected is not None and not self.busy
-        self.query_one("#build", Button).disabled = not available
-        self.query_one("#install", Button).disabled = not (available and self.target)
-        installed = self.selected and self.statuses[self.selected_index][0] in ("match", "differ", "present")
-        self.query_one("#remove", Button).disabled = not (available and self.target and installed)
+        for action in STEPS:
+            self.query_one(f"#{action}", Button).disabled = not self.check_action(action, ())
         self.query_one("#target", Select).disabled = self.busy
         self.query_one("#apps", ListView).disabled = self.busy
         self.refresh_bindings()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in ("build", "install", "remove"):
+        if action in STEPS:
             if self.busy or not self.selected:
                 return None
-            if action != "build" and not self.target:
+            if action in ("install", "remove") and not self.target:
                 return None
             if action == "remove" and self.statuses[self.selected_index][0] not in ("match", "differ", "present"):
                 return None
@@ -216,7 +226,7 @@ class DeployApp(App):
             detail = "Select the calculator volume below before installing."
         else:
             badge, title = "○  USB OFFLINE", "Connect your calculator"
-            detail = "Plug in USB and choose ‘USB Flash’ on the calculator. You can still build locally."
+            detail = "Build or emulate offline. To install, connect via USB and choose ‘USB Flash’."
         self.query_one("#connection-badge", Static).update(badge)
         self.query_one("#connection-badge").set_class(bool(self.target), "connected")
         self.query_one("#device-title", Static).update(title)
@@ -245,9 +255,8 @@ class DeployApp(App):
     def set_phase(self, title: str, detail: str, phase: int = 0) -> None:
         self.query_one("#task-title", Static).update(title)
         self.query_one("#task-detail", Static).update(detail)
-        labels = ("BUILD", "TRANSFER", "VERIFY")
         text = Text()
-        for i, label in enumerate(labels, 1):
+        for i, label in enumerate(self.steps, 1):
             if i > 1:
                 text.append("    ───    ", style="#435264")
             text.append(f"{i:02d}  {label}", style="#8ae9b4 bold" if i == phase else "#718498")
@@ -256,7 +265,7 @@ class DeployApp(App):
 
     @on(Button.Pressed)
     def press_action(self, event: Button.Pressed) -> None:
-        if event.button.id in ("install", "build", "remove"):
+        if event.button.id in STEPS:
             self.start_operation(event.button.id)
 
     def action_install(self) -> None:
@@ -264,6 +273,9 @@ class DeployApp(App):
 
     def action_build(self) -> None:
         self.start_operation("build")
+
+    def action_emulate(self) -> None:
+        self.start_operation("emulate")
 
     def action_remove(self) -> None:
         self.start_operation("remove")
@@ -287,6 +299,7 @@ class DeployApp(App):
         for title, help_text, callback in (
             ("Install add-in", "Build, transfer, and verify on the selected USB volume", self.action_install),
             ("Build add-in", "Compile locally with fxSDK", self.action_build),
+            ("Emulate add-in", "Build and run locally in emuCasioCalc", self.action_emulate),
             ("Scan USB volumes", "Refresh connected devices", self.action_detect),
             ("Toggle build output", "Show or hide the full activity log", self.action_output),
         ):
@@ -299,6 +312,7 @@ class DeployApp(App):
         if item is None:
             return
         self.busy = True
+        self.steps = STEPS[operation]
         self.sync_actions()
         self.query_one("#activity").remove_class("failed", "complete")
         progress = self.query_one("#progress", ProgressBar)
@@ -313,7 +327,7 @@ class DeployApp(App):
         try:
             if operation == "remove":
                 assert target is not None
-                self.set_phase(f"Removing {item.name}", f"From {target}")
+                self.set_phase(f"Removing {item.name}", f"From {target}", 1)
                 await asyncio.to_thread(self.service.remove, item, target)
                 result = "Add-in removed"
                 detail = f"{item.filename} removed from {target.name}."
@@ -321,7 +335,12 @@ class DeployApp(App):
                 self.set_phase(f"Building {item.name}", "fxSDK is compiling your add-in. Output is available below.", 1)
                 artifact = await self.service.build(item, self.log_line)
                 result, detail = "Build complete", f"{artifact.name} is ready to install."
-                if operation == "install":
+                if operation == "emulate":
+                    self.set_phase("Starting emuCasioCalc", f"{artifact.name} · fx-9750GIII profile", 2)
+                    launched = await asyncio.to_thread(self.service.emulate, artifact)
+                    result = "Emulator started" if launched else "Emulator already open"
+                    detail = f"{artifact.name} · Press b to rebuild for hot reload."
+                elif operation == "install":
                     assert target is not None
                     self.set_phase("Transferring to calculator", f"{artifact.name} → {target.name}", 2)
                     await asyncio.to_thread(self.service.install, artifact, target)

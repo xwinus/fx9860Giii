@@ -46,6 +46,12 @@ class FakeService(DeployService):
             raise RuntimeError("Compiler failed [details]")
         return app.artifact()
 
+    def emulate(self, artifact):
+        self.calls.append(("emulate", artifact))
+        if self.fail == "emulate":
+            raise FileNotFoundError("Run ./install-emulator.sh first.")
+        return self.calls.count(("emulate", artifact)) == 1
+
     def install(self, artifact, volume):
         self.calls.append("install")
         if volume not in self.devices:
@@ -101,6 +107,56 @@ class DeployUITests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.service.calls[-1], "remove")
             self.assertTrue(app.query_one("#remove", Button).disabled)
 
+    async def test_emulate_offline_and_rebuild(self):
+        app = DeployApp(self.service)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await self.settle(app, pilot)
+            self.assertFalse(app.query_one("#emulate", Button).disabled)
+            await pilot.press("e")
+            await self.settle(app, pilot)
+            self.assertEqual(self.service.calls, ["build", ("emulate", self.service.item.artifact())])
+            self.assertEqual(str(app.query_one("#task-title", Static).content), "Emulator started")
+            pipeline = str(app.query_one("#pipeline", Static).content)
+            self.assertIn("EMULATE", pipeline)
+            self.assertNotIn("TRANSFER", pipeline)
+            await pilot.press("b")
+            await self.settle(app, pilot)
+            self.assertEqual(self.service.calls[-1], "build")
+
+    async def test_emulate_button_with_usb_and_repeated_shortcut(self):
+        self.service.devices = [self.root / "CASIO"]
+        app = DeployApp(self.service)
+        async with app.run_test(size=(120, 44)) as pilot:
+            await self.settle(app, pilot)
+            await pilot.click("#emulate")
+            await self.settle(app, pilot)
+            await pilot.press("e")
+            await self.settle(app, pilot)
+            self.assertEqual(self.service.calls, ["build", ("emulate", self.service.item.artifact())] * 2)
+            self.assertEqual(str(app.query_one("#task-title", Static).content), "Emulator already open")
+
+    async def test_failed_build_never_launches_emulator(self):
+        self.service.fail = "build"
+        app = DeployApp(self.service)
+        async with app.run_test() as pilot:
+            await self.settle(app, pilot)
+            await pilot.press("e")
+            await self.settle(app, pilot)
+            self.assertEqual(self.service.calls, ["build"])
+            self.assertTrue(app.query_one("#activity").has_class("failed"))
+
+    async def test_missing_emulator_reveals_setup_hint_and_recovers(self):
+        self.service.fail = "emulate"
+        app = DeployApp(self.service)
+        async with app.run_test() as pilot:
+            await self.settle(app, pilot)
+            await pilot.press("e")
+            await self.settle(app, pilot)
+            self.assertIn("./install-emulator.sh", str(app.query_one("#task-detail", Static).content))
+            self.assertFalse(app.query_one("#output", Collapsible).collapsed)
+            self.assertFalse(app.query_one("#emulate", Button).disabled)
+            self.assertFalse(app.busy)
+
     async def test_multiple_volumes_require_selection(self):
         self.service.devices = [self.root / "Backup", self.root / "CASIO"]
         app = DeployApp(self.service)
@@ -131,7 +187,7 @@ class DeployUITests(unittest.IsolatedAsyncioTestCase):
         app = DeployApp(self.service)
         async with app.run_test(size=(120, 44)) as pilot:
             await self.settle(app, pilot)
-            await pilot.press("i", "i", "b", "r")
+            await pilot.press("i", "i", "b", "r", "e")
             await pilot.pause()
             self.assertTrue(app.busy)
             self.assertEqual(self.service.calls, ["build"])
@@ -161,7 +217,8 @@ class DeployUITests(unittest.IsolatedAsyncioTestCase):
             await self.settle(app, pilot)
             self.assertTrue(app.query_one("#empty-library").display)
             self.assertTrue(app.query_one("#build", Button).disabled)
-            await pilot.press("b", "i", "r")
+            self.assertTrue(app.query_one("#emulate", Button).disabled)
+            await pilot.press("b", "i", "r", "e")
             self.assertEqual(self.service.calls, [])
 
     async def test_scan_error_and_recovery(self):

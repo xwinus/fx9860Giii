@@ -30,8 +30,10 @@ After `./deploy.sh` provisions its environment, run:
 The Python tests use standard-library `unittest`, temporary directories, and
 Textual's headless Pilot. `test_deploy_service.py` covers discovery, file status,
 USB filtering, build output/errors, transfer verification, and removal.
+`test_deploy_emulator.py` checks emulator discovery, launch arguments, window
+reuse, and startup failures without opening a desktop window.
 `test_deploy_ui.py` covers keyboard/mouse actions, empty/offline states, explicit
-USB selection, failure recovery, disconnected devices, duplicate actions, the
+USB selection, offline emulation, failure recovery, disconnected devices, duplicate actions, the
 command palette, and terminal resizing. Device operations use a fake service;
 these tests never write to a connected calculator.
 
@@ -39,6 +41,11 @@ For visual review, use `DeployApp.run_test(size=(120, 44))` and
 `app.export_screenshot()` to export SVG; also inspect 80×24 and 60×30 layouts.
 Test a real build with `b`. Physical USB detection, copying, and removal still
 need a connected calculator for end-to-end validation.
+
+For a desktop smoke test, run `./install-emulator.sh` once, start `./deploy.sh`,
+select Penumbra, and press `e`. Check the Paper timer in the separate window.
+Press `e` again in the TUI and confirm that only one window is open. Close the
+window and press `e` to check that it reopens.
 
 ## Physical calculator checks
 

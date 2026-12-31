@@ -3,8 +3,7 @@
 # deploy.sh — launcher for the fx-9860GIII add-in deployment TUI.
 #
 # Provisions a private virtualenv with Textual (one-time) and runs deploy_tui.py,
-# a full-screen TUI to build / detect / install / remove this repo's add-ins on
-# the calculator over USB.
+# a full-screen TUI to build, emulate, and deploy add-ins over USB.
 #
 set -euo pipefail
 

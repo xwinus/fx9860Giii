@@ -121,7 +121,7 @@ layout adapts to smaller terminals; the detail panel scrolls when needed.
   activity indicator, elapsed time, and a completion notification.
 - Build output is collapsible and opens automatically on failure. Builds work
   without a calculator; device actions become available when a target is selected.
-- Keys: `i` install/reinstall, `b` build, `r` remove, `d` scan USB, `l` toggle output,
+- Keys: `i` install/reinstall, `b` build, `e` emulate, `r` remove, `d` scan USB, `l` toggle output,
   `q` quit. Use `Tab` to move focus, arrows to select an add-in, and `Ctrl+P` for
   the command palette. Operations are serialized; quit after the current task ends.
 
@@ -130,10 +130,30 @@ provisions a private `.venv` and installs that version when needed (requires
 Python 3.10+). `deploy_tui.py` is the entry point; `deploy_tool/` separates the
 interface, widgets, stylesheet, and build/USB services.
 
-> **Note on testing:** there is no reliable emulator for gint add-ins on macOS —
-> gint bypasses the Casio OS and drives the hardware directly, so the official Casio
-> emulator does not run them correctly. The primary test device is a **physical
-> calculator** (the USB iteration loop is fast, at least).
+### Emulating an add-in on macOS
+
+The optional [emuCasioCalc](https://github.com/joserodpt/emuCasioCalc)
+emulator runs the same `.g1a` file you would copy to the calculator. After
+setting up fxSDK, run these commands from the repository root.
+
+```bash
+brew install cmake sdl3 python3   # if missing
+./install-emulator.sh             # one-time setup
+./deploy.sh
+```
+
+Select an add-in and press **`e`** or click **Emulate**. The TUI builds it
+and opens a separate window without using USB. The `fx9750g3` profile covers
+the fx-9860GIII. Press **`b`** after editing to rebuild. With **File → Reload
+when the file changes** enabled, the emulator reloads the updated file.
+Pressing `e` again in the same TUI session reuses the running window for
+that file. Close the emulator separately when finished.
+
+The setup script downloads a pinned source archive, verifies its SHA-256
+checksum, and builds `.tools/emucasiocalc`. If that file is absent, the TUI
+looks for `emucasiocalc` on `PATH`. Building and USB deployment work without
+the emulator. Use the physical calculator for timing accuracy, keyboard
+behavior, and LCD readability checks.
 
 ## Automated tests
 
